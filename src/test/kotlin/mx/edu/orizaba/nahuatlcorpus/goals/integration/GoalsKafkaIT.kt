@@ -38,7 +38,7 @@ class GoalsKafkaIT {
     }
 
     private fun verify(postgres: PostgreSQLContainer, bootstrap: String) {
-        val source = DriverManagerDataSource(postgres.jdbcUrl + "?currentSchema=goals_service", postgres.username, postgres.password)
+        val source = DriverManagerDataSource(postgres.jdbcUrl + (if ("?" in postgres.jdbcUrl) "&" else "?") + "currentSchema=goals_service", postgres.username, postgres.password)
         Flyway.configure().dataSource(source).schemas("goals_service").defaultSchema("goals_service").load().migrate()
         val db = JdbcClient.create(source)
         val tx = TransactionTemplate(DataSourceTransactionManager(source))

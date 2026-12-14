@@ -50,9 +50,10 @@ class KafkaGoalsConsumer(
         try {
             events.accept(record.topic(), record.key(), record.value())
             consumer.commitSync(mapOf(partition to OffsetAndMetadata(record.offset() + 1)), Duration.ofSeconds(5))
-        } catch (_: Exception) {
-            log.warn("Kafka goals failed: topic={} partition={} offset={}",
-                record.topic(), record.partition(), record.offset())
+        } catch (error: Exception) {
+            // The exception type only: messages can quote the payload.
+            log.warn("Kafka goals failed: topic={} partition={} offset={} error={}",
+                record.topic(), record.partition(), record.offset(), error.javaClass.name)
             if (partition in consumer.assignment()) {
                 consumer.seek(partition, record.offset())
                 consumer.pause(setOf(partition))
