@@ -1,0 +1,50 @@
+spring:
+  application:
+    name: goals-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    hikari:
+      schema: goals_service
+  flyway:
+    schemas: goals_service
+    default-schema: goals_service
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${IDENTITY_JWKS_URI:http://identity-service.identity-staging.svc.cluster.local/oauth2/jwks}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+goals:
+  reminders:
+    interval: ${GOALS_REMINDERS_INTERVAL:15m}
+  kafka:
+    enabled: ${GOALS_KAFKA_ENABLED:true}
+    publish-enabled: ${GOALS_KAFKA_PUBLISH_ENABLED:false}
+    bootstrap: ${GOALS_KAFKA_BOOTSTRAP:}
+    username: ${GOALS_KAFKA_USERNAME:}
+    password: ${GOALS_KAFKA_PASSWORD:}
+    ca-path: ${GOALS_KAFKA_CA_PATH:}
+logging:
+  exception-conversion-word: "%nopex"
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}
+    ecs:
+      service:
+        name: ${spring.application.name}
+        environment: ${LOG_ENVIRONMENT:local}
+    json:
+      exclude: error.stack_trace,error.message
