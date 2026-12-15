@@ -143,11 +143,17 @@ class GoalsApiIT {
         val result = request(token(UUID.randomUUID(), "ADMIN")).document(200)
             .getValue("data").jsonObject.getValue("attributes").jsonObject
         assertEquals("2026-12-15", result.getValue("date").jsonPrimitive.content)
-        assertEquals(buildJsonObject { put("userId", contributor.toString()); put("daysSinceLast", 4) },
-            result.getValue("contributors").jsonArray.single())
-        assertEquals(buildJsonObject { put("userId", specialist.toString()); put("pendingCount", 1); put("oldestAgeHours", 96) },
-            result.getValue("specialists").jsonArray.single())
-        assertEquals(buildJsonObject { put("contributors", 1); put("specialists", 1) }, result.getValue("totals"))
+        // Other tests in this class share the database: look only at this test's users.
+        val mine = setOf(contributor, specialist, disabled, recent).map(UUID::toString).toSet()
+        fun JsonObject.listOfMine(name: String) = getValue(name).jsonArray
+            .filter { it.jsonObject.getValue("userId").jsonPrimitive.content in mine }
+        assertEquals(listOf(buildJsonObject { put("userId", contributor.toString()); put("daysSinceLast", 4) }),
+            result.listOfMine("contributors"))
+        assertEquals(listOf(buildJsonObject { put("userId", specialist.toString()); put("pendingCount", 1); put("oldestAgeHours", 96) }),
+            result.listOfMine("specialists"))
+        val totals = result.getValue("totals").jsonObject
+        assertEquals(result.getValue("contributors").jsonArray.size, totals.getValue("contributors").jsonPrimitive.content.toInt())
+        assertEquals(result.getValue("specialists").jsonArray.size, totals.getValue("specialists").jsonPrimitive.content.toInt())
     }
 
     @TestConfiguration(proxyBeanMethods = false)
