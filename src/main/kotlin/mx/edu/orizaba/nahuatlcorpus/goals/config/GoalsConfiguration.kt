@@ -2,6 +2,7 @@ package mx.edu.orizaba.nahuatlcorpus.goals.config
 
 import java.time.Clock
 import mx.edu.orizaba.nahuatlcorpus.goals.adapters.JdbcGoalsStore
+import mx.edu.orizaba.nahuatlcorpus.goals.application.ReadAdminSummary
 import mx.edu.orizaba.nahuatlcorpus.goals.application.GoalsEvents
 import mx.edu.orizaba.nahuatlcorpus.goals.application.ReadGoals
 import mx.edu.orizaba.nahuatlcorpus.goals.application.Reminders
@@ -18,6 +19,7 @@ class GoalsConfiguration {
     @Bean fun clock(): Clock = Clock.systemUTC()
     @Bean fun goalsStore(db: JdbcClient, transactions: TransactionTemplate) = JdbcGoalsStore(db, transactions)
     @Bean fun goalsEvents(store: GoalsStore, clock: Clock) = GoalsEvents(store, clock)
+    @Bean fun readAdminSummary(store: GoalsStore, clock: Clock) = ReadAdminSummary(store, clock)
     @Bean fun readGoals(store: GoalsStore, clock: Clock) = ReadGoals(store, clock)
     @Bean fun reminderSchedule(store: GoalsStore, clock: Clock) = ReminderSchedule(Reminders(store, clock))
 }

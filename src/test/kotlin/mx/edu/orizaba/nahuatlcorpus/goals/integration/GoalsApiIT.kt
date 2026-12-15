@@ -16,7 +16,9 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.time.Clock
 import java.time.Instant
+import java.time.ZoneOffset
 import java.util.Date
 import java.util.UUID
 import kotlin.test.*
@@ -28,6 +30,10 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Import
+import org.springframework.context.annotation.Primary
 import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
@@ -37,6 +43,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer
 
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = ["goals.kafka.enabled=false"])
+@Import(GoalsApiIT.SummaryClock::class)
 class GoalsApiIT {
     @LocalServerPort private var port = 0
     @Autowired private lateinit var events: GoalsEvents
@@ -44,7 +51,7 @@ class GoalsApiIT {
     @Test
     fun onlyAnActiveContributorOrSpecialistCanReadTheirProgress() {
         val user = UUID.randomUUID()
-        val at = Instant.now().toString()
+        val at = fixedNow.toString()
         val snapshot = Envelope(UUID.randomUUID().toString(), "UserRegistered", 1, at, buildJsonObject {
             put("userId", user.toString())
             putJsonArray("roles") { add("CONTRIBUTOR"); add("SPECIALIST") }
@@ -84,7 +91,72 @@ class GoalsApiIT {
         assertTrue(meta.getValue("date").jsonPrimitive.content.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")))
     }
 
+    @Test
+    fun adminSummaryReportsOnlyActiveCasesAtTheFixedClock() {
+        val old = fixedNow.minusSeconds(4 * 86_400)
+        val contributor = UUID.randomUUID()
+        val specialist = UUID.randomUUID()
+        val disabled = UUID.randomUUID()
+        val recent = UUID.randomUUID()
+        fun event(topic: String, type: String, id: UUID, at: Instant, payload: JsonObjectBuilder.() -> Unit) {
+            val envelope = Envelope(UUID.randomUUID().toString(), type, 1, at.toString(), buildJsonObject(payload))
+            events.accept(topic, id.toString(), Json.encodeToString(envelope))
+        }
+        fun profile(id: UUID, role: String, at: Instant, status: String = "ACTIVE") {
+            event("identity.users", "UserRegistered", id, at) {
+                put("userId", id.toString())
+                putJsonArray("roles") { add(role) }
+                put("status", status)
+                put("createdAt", at.toString())
+            }
+        }
+        profile(contributor, "CONTRIBUTOR", old)
+        profile(specialist, "SPECIALIST", old)
+        profile(disabled, "CONTRIBUTOR", old, "DISABLED")
+        profile(recent, "CONTRIBUTOR", fixedNow)
+        val pending = UUID.randomUUID()
+        event("recording.contributions", "ContributionAnnounced", pending, old) {
+            put("id", pending.toString())
+            put("contributorId", contributor.toString())
+            put("kind", "WORD")
+            put("createdAt", old.toString())
+        }
+        event("recording.contributions", "ContributionSubmitted", pending, old) {
+            put("contributionId", pending.toString())
+            put("submittedAt", old.toString())
+        }
+        fun request(token: String?): HttpResponse<String> = HttpClient.newHttpClient().use { client ->
+            val builder = HttpRequest.newBuilder(URI.create("http://localhost:$port/api/v1/goals/admin-summary"))
+                .header("Accept", JSON_API_MEDIA_TYPE)
+            token?.let { builder.header("Authorization", "Bearer $it") }
+            client.send(builder.GET().build(), HttpResponse.BodyHandlers.ofString())
+        }
+        fun HttpResponse<String>.document(status: Int): JsonObject {
+            assertEquals(status, statusCode())
+            assertEquals(JSON_API_MEDIA_TYPE, headers().firstValue("Content-Type").orElse("").substringBefore(';'))
+            return Json.parseToJsonElement(body()).jsonObject
+        }
+        assertEquals("AUTHENTICATION_REQUIRED", request(null).document(401).getValue("errors").jsonArray
+            .single().jsonObject.getValue("code").jsonPrimitive.content)
+        assertEquals("INSUFFICIENT_ROLE", request(token(specialist, "SPECIALIST")).document(403)
+            .getValue("errors").jsonArray.single().jsonObject.getValue("code").jsonPrimitive.content)
+        val result = request(token(UUID.randomUUID(), "ADMIN")).document(200)
+            .getValue("data").jsonObject.getValue("attributes").jsonObject
+        assertEquals("2026-12-15", result.getValue("date").jsonPrimitive.content)
+        assertEquals(buildJsonObject { put("userId", contributor.toString()); put("daysSinceLast", 4) },
+            result.getValue("contributors").jsonArray.single())
+        assertEquals(buildJsonObject { put("userId", specialist.toString()); put("pendingCount", 1); put("oldestAgeHours", 96) },
+            result.getValue("specialists").jsonArray.single())
+        assertEquals(buildJsonObject { put("contributors", 1); put("specialists", 1) }, result.getValue("totals"))
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    class SummaryClock {
+        @Bean @Primary fun summaryClock(): Clock = Clock.fixed(fixedNow, ZoneOffset.UTC)
+    }
+
     companion object {
+        private val fixedNow = Instant.parse("2026-12-15T14:00:00Z")
         @Container @JvmField val postgres = PostgreSQLContainer("postgres:17-alpine")
         private val key = ECKeyGenerator(Curve.P_384).keyID("goals-fixture").generate()
         private val jwks = WireMockServer(WireMockConfiguration.options().dynamicPort())
