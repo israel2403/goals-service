@@ -54,13 +54,14 @@ class SecurityConfiguration {
         val converter = JwtAuthenticationConverter()
         converter.setJwtGrantedAuthoritiesConverter { jwt ->
             val roles = jwt.claims["roles"] as? List<*>
-            listOf("CONTRIBUTOR", "SPECIALIST").filter { roles?.contains(it) == true }
+            listOf("CONTRIBUTOR", "SPECIALIST", "ADMIN").filter { roles?.contains(it) == true }
                 .map { SimpleGrantedAuthority("ROLE_$it") }
         }
         return http
             .authorizeHttpRequests { rules ->
                 rules.dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                     .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
+                    .requestMatchers("/api/v1/goals/admin-summary").hasRole("ADMIN")
                     .requestMatchers("/api/v1/goals/**").hasAnyRole("CONTRIBUTOR", "SPECIALIST")
                     .anyRequest().denyAll()
             }

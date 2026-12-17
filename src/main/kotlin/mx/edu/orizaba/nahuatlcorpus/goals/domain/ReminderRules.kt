@@ -5,6 +5,10 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
 object ReminderRules {
+    fun daysSinceLastSave(profile: Profile, lastSaved: Instant?, now: Instant): Long =
+        ChronoUnit.DAYS.between((lastSaved ?: profile.createdAt).atZone(profile.zone).toLocalDate(),
+            now.atZone(profile.zone).toLocalDate())
+
     fun due(profile: Profile, settings: Settings, activity: Activity, now: Instant): List<Notification> {
         val current = now.atZone(profile.zone)
         val date = current.toLocalDate()
@@ -24,8 +28,7 @@ object ReminderRules {
                 if (existedYesterday && !activity.yesterday.meets(target)) {
                     add(notice(profile, date, Rule.C2, "Meta diaria", "Ayer no completaste tu meta diaria."))
                 }
-                val last = (activity.lastSaved ?: profile.createdAt).atZone(profile.zone).toLocalDate()
-                val days = ChronoUnit.DAYS.between(last, date)
+                val days = daysSinceLastSave(profile, activity.lastSaved, now)
                 if (days >= settings.inactiveDays) {
                     add(notice(profile, date, Rule.C3, "Tiempo sin grabar", "Hace $days días que no grabas. Te esperamos."))
                 }

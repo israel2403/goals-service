@@ -55,3 +55,8 @@ plain text locally.
 
 Run `./gradlew test` with Docker available for the PostgreSQL and Kafka
 integration tests. `./gradlew bootJar` produces `build/libs/goals-service.jar`.
+
+`GET /api/v1/goals/admin-summary` requires an ADMIN token. It returns the current
+Mexico City reporting date, active contributor C3 cases with days since their
+last observed save, active specialist S2 cases with overdue counts and oldest age
+in hours, and totals for both lists. S2 uses the shared review queue.
