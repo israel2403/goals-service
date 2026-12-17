@@ -1,0 +1,73 @@
+package mx.edu.orizaba.nahuatlcorpus.goals.config
+
+import mx.edu.orizaba.nahuatlcorpus.goals.adapters.KafkaGoalsConsumer
+import mx.edu.orizaba.nahuatlcorpus.goals.application.GoalsEvents
+import org.apache.kafka.clients.consumer.KafkaConsumer
+import org.apache.kafka.common.serialization.StringDeserializer
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
+import org.springframework.boot.context.properties.ConfigurationProperties
+import org.springframework.boot.context.properties.EnableConfigurationProperties
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.scheduling.annotation.Scheduled
+
+@ConfigurationProperties("goals.kafka")
+class KafkaGoalsProperties(
+    val bootstrap: String,
+    val username: String,
+    val password: String,
+    val caPath: String,
+    val retryMs: Long = 2_000,
+    val publishTopic: String = "notifications.requested",
+    val batchSize: Int = 100,
+) {
+    init {
+        require(listOf(bootstrap, username, password, caPath).none(String::isBlank))
+        require(retryMs in 1..300_000)
+    }
+}
+
+@Configuration(proxyBeanMethods = false)
+@ConditionalOnProperty(prefix = "goals.kafka", name = ["enabled"], havingValue = "true")
+@EnableConfigurationProperties(KafkaGoalsProperties::class)
+class KafkaConsumerConfiguration {
+    @Bean(destroyMethod = "close")
+    fun kafkaGoalsConsumer(properties: KafkaGoalsProperties, events: GoalsEvents):
+        KafkaGoalsConsumer {
+        val consumer = KafkaConsumer(
+            properties.connection() + mapOf(
+                "group.id" to "goals",
+                "auto.offset.reset" to "earliest",
+                "enable.auto.commit" to false,
+                "isolation.level" to "read_committed",
+                "max.poll.records" to 1,
+            ), StringDeserializer(), StringDeserializer(),
+        )
+        return KafkaGoalsConsumer(consumer, goalsTopics, events, properties.retryMs)
+    }
+
+    @Bean
+    fun kafkaConsumerSchedule(consumer: KafkaGoalsConsumer) = KafkaConsumerSchedule(consumer)
+}
+
+class KafkaConsumerSchedule(private val consumer: KafkaGoalsConsumer) {
+    @Scheduled(fixedDelayString = "\${goals.kafka.interval:100ms}")
+    fun poll() = consumer.poll()
+}
+
+internal fun KafkaGoalsProperties.connection(): Map<String, Any> = mapOf(
+    "bootstrap.servers" to bootstrap,
+    "security.protocol" to "SASL_SSL",
+    "sasl.mechanism" to "SCRAM-SHA-512",
+    "sasl.jaas.config" to scramLogin(username, password),
+    "ssl.truststore.type" to "PEM",
+    "ssl.truststore.location" to caPath,
+)
+
+private fun scramLogin(username: String, password: String): String {
+    fun quote(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+    return "org.apache.kafka.common.security.scram.ScramLoginModule required " +
+        "username=${quote(username)} password=${quote(password)};"
+}
+
+internal val goalsTopics = listOf("recording.contributions", "review.verdicts", "identity.users")
